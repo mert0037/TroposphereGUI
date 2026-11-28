@@ -1,0 +1,59 @@
+Paylasilabilir surum: Ilk kurulumda Python 3.10 veya ustu ile setup.cmd dosyasini calistir. Ayrintilar README.md icindedir.
+
+ART WEB ARAYÜZÜ — BAŞLANGIÇ VE ÖĞRENME NOTLARI
+27 Kasım 2026
+
+1. NE OLUŞTURDUK?
+Tarayıcı -> bilgisayarındaki yerel Python sunucusu -> MATLAB -> ART -> .art sonuç dosyaları -> grafik.
+Web arayüzü hesaplama isteğini düzenler. Fiziksel hesabı hocanın ART MATLAB kodları yapar. Sunucu bu ilk sürümde kendi bilgisayarındır; internetten yayınlanan bir hizmet değildir.
+
+2. NASIL AÇILIR?
+TroposphereGUI klasöründeki start_app.cmd dosyasına çift tıkla. Adres http://127.0.0.1:8765 olur. Sunucuyu kapatmak için stop_app.cmd kullan. Açık bir hesap varsa bitmesini bekle.
+
+3. İLK GRAFİĞİN
+Open verified regional case -> Output & Plots -> ARTU -> SWD -> 3 derece -> All azimuths -> Open plot window.
+İki çizgi, 0 ve 90 derece azimutlarını temsil eder. Dört nokta 1 Ağustos 2025 gününün 00, 06, 12 ve 18 UTC zamanlarıdır. Başka bir grafik açtığında önceki grafik bağımsız kalır. Reopen latest plot bağlantısı son grafiği yeniden açar. CSV sayıları, SVG vektörel şekli kaydeder.
+Ardından ZWD seç: açı kontrolleri gizlenir. Aynı istasyon ve aynı zamanda zenit değeri bütün yönlerde aynıdır; farklı zamanlarda değişebilir.
+
+4. GERÇEK SONUÇLARLA YORUMLAMA
+ARTU, 2025-08-01 00 UTC:
+ZWD = 0.1344 m.
+3 derece, 0 derece azimut: SWD = 2.2767 m.
+3 derece, 90 derece azimut: SWD = 2.0749 m.
+10 derece, 0 derece azimut: SWD = 0.7748 m.
+Yükselme açısını 3'ten 10 dereceye artırınca bu örnekte eğik ıslak gecikme azalıyor. Aynı yükselme açısında farklı azimutlar farklı atmosfer kesitlerini örneklediği için sonuçlar farklı olabiliyor. Yön değişti diye zenit gecikmesi değişmez; zaman değiştiğinde atmosfer de değişebilir.
+Buradaki metre değerleri ek yol uzunluğu cinsinden gecikmedir; zaman gecikmesi saniye olarak ayrıca ışık hızına bölünerek ifade edilebilir.
+
+5. YENİ HESAP NASIL BAŞLATILIR?
+Önce Open verified regional case seç. Input & Run altında 3,10 derece; 0,90 derece; Serial modu hazır gelir. Run MATLAB calculation düğmesine bas. Başlangıçta MATLAB açılışı beklenir, sonra hesaplama mesajları görünür. Başarılı işlem sonunda 16 yeni kayıt Output & Plots alanına gelir.
+Her iş runtime/jobs altında kendi klasörüne kaydedilir: girdiler, config.json, matlab.log, OUTPUT ve status.json. Bölgesel örneğin kayıtlı sonuçları results/regional_verification altında ayrıca durur.
+
+6. NEDEN ŞİMDİ SERİ ÇALIŞIYORUZ?
+MATLAB R2023a mevcut ve çalışıyor. Ancak 27 Kasım kontrolünde Parallel Computing Toolbox lisans testi 0 döndürdü. Bu yüzden run_parallel kullanılabilirliği doğrulanmış değildir. Serial seçimi ART'nin kendi run.m ve raytracer.m fonksiyonlarını kullanır. Parallel seçimi run_parallel çağırır; uygun lisans yoksa açık bir hata verir. Serial modda worker sayısı hesabı değiştirmez.
+Bilgisayarın toplam belleği yaklaşık 8 GB. Küresel veri, yoğun yükseklik dizilerine açıldığında çok büyür. Eklediğimiz bellek kontrolü yetersiz kaynakla büyük işi başlatmadan durdurabilir. Dört worker varsayımı bu bilgisayar için doğrudan uygun kabul edilmedi.
+
+7. BÖLGESEL DOĞRULAMA NEYDİ?
+Orijinal atmosfer örneğinden 35–85 doğu boylamı, 35–75 kuzey enlemi seçildi. Grid çözünürlüğü 1 derece, 25 basınç seviyesi ve dört zaman korunuyor. İstasyon yalnızca ARTU. Orijinal solver değiştirilmedi. 2 yükselme x 2 azimut x 4 zaman = 16 sonuç üretildi.
+3 derece/0 derece için ZTD, ZHD, ZWD, STD, SHD, SWD dört zamanda da hazır ART örnekleriyle dosyanın 0.0001 m yazım hassasiyetinde eşleşti. Bu sınırlı bir tutarlılık kontrolüdür; küresel doğruluk, bütün yönler veya gerçek zaman performansı kanıtı değildir. Bu bölgesel veriye gelişigüzel başka istasyonlar ekleyerek hesap yapılmamalıdır; ışının izlediği tüm bölgenin veri kapsamına girmesi gerekir.
+
+8. HOCANIN BİLMEMİZİ İSTEDİĞİ GİRDİLER
+İstasyon dosyasındaki stat yapısının alanları: id, lat, lon, ellh. lat ve lon derece, ellh elipsoidal yükseklik (m). Arayüzde eklenen istasyon çalışma kopyası runtime/stations.mat içine yazılır ve haritada görünür. Kaynak istasyon dosyası değiştirilmez; Download stations.mat ile güncel dosya alınır.
+Atmosfer örneğinde q.val boyutu [360,181,25,4]: boylam, enlem, basınç seviyesi, zaman. Bu boyutlar her veri dosyasında sabit kabul edilmemelidir.
+q özgül nemdir (kg/kg); t sıcaklıktır (K); z jeopotansiyeldir (m²/s²). level basınç seviyeleridir (hPa). Aynı basınç seviyesinin geometrik yüksekliği her yerde aynı değildir.
+Paketlenmiş sayı fiziksel değere double(raw)*scale_factor+add_offset ile çevrilir. Önce offset ekleyip sonra çarpmak doğru değildir. ART bunu zaten yapar; web arayüzü yeniden ölçeklendirme yapmaz.
+Elipsoidal yükseklik h = ortometrik yükseklik H + jeoit ondülasyonu N ilişkisi önemlidir. Atmosfer yükseklikleriyle istasyon yüksekliği aynı referansta kullanılmalıdır.
+
+9. HESAP NE YAPIYOR?
+Basınç, sıcaklık ve su buharı bilgisi -> hidrostatik ve ıslak kırılabilirlik -> ışın yolu boyunca integrasyon -> gecikme.
+Azimut yatay bakış yönünü, yükselme açısı ufka göre bakış açısını belirler. 2B düzlem istasyon ve seçilen azimut doğrultusunda kurulur. Atmosferde kırılma olduğundan istasyondaki başlangıç açısıyla dışarı çıkan ışının açısı farklıdır. Arayüzün sonuç filtresi .art sütun 10'daki hedef/outgoing açıya dayanır; sütun 21'deki istasyon açısıyla karıştırılmaz.
+
+10. PARAMETRE SÖZLÜĞÜ
+ZTD: Zenith Total Delay; ZHD: Zenith Hydrostatic Delay; ZWD: Zenith Wet Delay.
+STD: Slant Total Delay; SHD: Slant Hydrostatic Delay; SWD: Slant Wet Delay.
+Tüm gecikmeler metre cinsindedir. Total = hydrostatic + wet; yazım yuvarlaması çok küçük farklar verebilir.
+ART çıktı tanımında geometrik bükülme SHD ve STD'ye dahil edilmiştir. Sütun 23'ü bunlara tekrar eklemek çift sayım olur.
+Islak mapping factor = SWD/ZWD; hidrostatik = SHD/ZHD; toplam = STD/ZTD. Bunlar boyutsuz oranlardır.
+Sütun 27 sıcaklık (°C), 28 toplam basınç (hPa), 29 su buharı basıncıdır (hPa). Su buharı basıncı bağıl nem yüzdesi değildir. 12–14 ölçülmüş meteoroloji alanları örneklerde NaN olabilir; model değerleri 27–29'dadır.
+
+11. SONRAKİ ÇALIŞMA
+Önce bu küçük örneğin grafiklerini seninle yorumlayacağız. Ardından hocayla Parallel Computing Toolbox erişimini, küresel çalışma için bellek ihtiyacını ve bölgesel veri stratejisini netleştireceğiz. Bütün beş istasyon, sekiz azimut, altı yükselme, dört zaman için hedef kayıt sayısı 960'tır. Gerçek zaman gecikmesi ve bilimsel doğruluk ayrıca ölçülmelidir. Henüz internet yayını yapılmadı ve rapor hazırlanmadı.

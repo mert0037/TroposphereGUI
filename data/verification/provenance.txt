@@ -1,0 +1,1 @@
+Verification only: original packed sample cropped to longitude 35..85 E, latitude 35..75 N; ARTU only; all four original epochs. Original solver unchanged. This is not the full global five-station run.

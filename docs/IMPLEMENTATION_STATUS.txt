@@ -1,0 +1,40 @@
+ART local web interface — implementation and validation
+2026-11-27
+
+Implemented:
+- Shared offline world map; input/output tabs; station MAT upload and working-copy persistence.
+- Multiple atmospheric MAT/NetCDF uploads, angles, worker count, serial/parallel modes.
+- Isolated job folders with original ART solver copies, inputs, config, MATLAB logs and output verification.
+- Multiple ART result uploads; six delay components plus model temperature, total pressure and water vapor pressure.
+- Actual available direction filters; direction-free zenith/met plots with repeated-epoch consistency checks.
+- Separate plot pages, all-azimuth series, CSV/SVG exports, explicit sample/calculated provenance.
+- User-provided station file remains unchanged; additions go to the managed working MAT file and can be downloaded.
+
+Validated:
+- MATLAB R2023a Update 5 runs from command line.
+- Actual sample dimensions [360,181,25,4], 997 dense heights from upstream function.
+- Four original ART files parse into 20 records; ARTU known values verified.
+- Station MAT round-trip preserves original coordinates; duplicate station IDs rejected.
+- Regional serial calculation: ARTU, 3/10 degree elevations, 0/90 degree azimuths, four epochs; 16 records.
+- Six delay components at 3 degrees/0 degrees agree with upstream sample at printed precision for four epochs.
+- HTTP request -> background MATLAB subprocess -> 16 output records -> succeeded state passed.
+- JavaScript syntax checks passed. User confirmed launcher opens browser.
+
+Limitations:
+- Parallel toolbox license test returned false; parallel calculation not validated.
+- Full global 5-station/8-azimuth/6-elevation run not completed on this 8 GB machine.
+- Regional validation is a bounded test, not a general cropping/coverage solution.
+- NetCDF conversion path implemented for legacy schema; full NetCDF-to-delay workflow not yet regression-tested.
+- Station uploads support classic MAT via SciPy; save stat using MATLAB -v7 for v7.3 station files.
+- Modern ECMWF variable names/time conventions need an explicit adapter; no silent reinterpretation.
+- HTTP service is local-only, one active calculation, no accounts, cancellation or internet deployment.
+- Working stations persist; result selection is session state. Saved ART files remain on disk and can be reloaded.
+- Portable Windows launchers use a project .venv; run setup.cmd first with Python 3.10 or newer.
+- Browser plot snapshots are stored in localStorage; use only local project data. They can be cleared with browser site data.
+
+Sources:
+- User-provided meeting transcript.
+- Local ART run.m, run_parallel.m, CODE/raytracer*.m, INPUT/NETCDF/readnetcdf.m and sample data.
+- Natural Earth land outlines (public domain): https://github.com/nvkelso/natural-earth-vector/blob/master/geojson/ne_110m_land.geojson
+
+Browser validation completed: dashboard and real regional records visible; SWD two-azimuth chart rendered; ZWD direction controls hidden and exactly four unique epoch points rendered; CSV download completed. Fixed a missing HTML escaping helper in the separate plot page.

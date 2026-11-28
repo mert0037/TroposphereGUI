@@ -1,0 +1,40 @@
+% Data columns:
+%    1  .... scannumber
+%    2  .... mjd
+%    3  .... year
+%    4  .... day of year
+%    5  .... hour
+%    6  .... min
+%    7  .... sec
+%    8  .... station
+%    9  .... azimuth in [rad]
+%    10 .... outgoing elevation angle (calculated, theoretical) in [rad]
+%    11 .... source
+%    12 .... temperature at station in [°C]
+%    13 .... pressure at station in [hPa]
+%    14 .... water vapour pressure at station in [hPa]
+%    15 .... zenith total delay in [m]
+%    16 .... zenith hydrostatic delay in [m]
+%    17 .... zenith wet delay in [m]
+%    18 .... slant total delay including geometric bending effect in [m]
+%    19 .... slant hydrostatic delay including geometric bending effect in [m]
+%    20 .... slant wet delay in [m]
+%    21 .... elevation angle at station in [rad]
+%    22 .... outgoing elevation angle from ray-tracing in [rad]
+%    23 .... geometric bending effect in [m]
+%    24 .... total mapping factor (includes treatment of geometric bending effect) [total_delay_along_the_path / total_zenith_delay]
+%    25 .... hydrostatic mapping factor (includes treatment of geometric bending effect) [hydrostatic_delay_along_the_path / hydrostatic_zenith_delay]
+%    26 .... wet mapping factor [wet_delay_along_the_path / wet_zenith_delay]
+%    27 .... temperature at the station position interpolated from the numerical weather model in [°C]
+%    28 .... pressure at the station position interpolated from the numerical weather model in [hPa]
+%    29 .... water vapour pressure at the station position interpolated from the numerical weather model in [hPa]
+%*****************************************************************************************************************
+%
+%
+%    1|          2|   3|  4| 5| 6|    7|       8|                   9|                  10|      11|    12|     13|    14|       15|       16|       17|       18|       19|       20|          21|          22|       23|        24|        25|        26|    27|     28|    29
+% scan|        mjd|year|doy| h| m|  sec| station|       azimuth [rad]|   calc. elev. [rad]|  source|T [°C]|p [hPa]|w[hPa]|  ztd [m]|  zhd [m]|  zwd [m]|  std [m]|  shd [m]|  swd [m]|e at st[rad]|e rtrd [rad]|bend. [m]|  total mf|  hydr. mf|    wet mf|T [°C]|p [hPa]|w[hPa]
+%
+     1 60888.25000 2025 213  6  0  0.00 ARTU        0.000000000000000    0.052359877559830 none        NaN     NaN    NaN    2.3377    2.2411    0.0966   34.4226   32.7702    1.6524    0.0570722    0.0523599    0.5013   14.72491   14.62208   17.11128  19.77  984.87  14.59
+     2 60888.25000 2025 213  6  0  0.00 ARTU        0.000000000000000    0.174532925199433 none        NaN     NaN    NaN    2.3377    2.2411    0.0966   12.9925   12.4443    0.5481    0.1763029    0.1745329    0.0296    5.55777    5.55267    5.67615  19.77  984.87  14.59
+     3 60888.25000 2025 213  6  0  0.00 ARTU        1.570796326794897    0.052359877559830 none        NaN     NaN    NaN    2.3377    2.2411    0.0966   34.3039   32.7050    1.5989    0.0570770    0.0523599    0.5011   14.67414   14.59298   16.55755  19.77  984.87  14.59
+     4 60888.25000 2025 213  6  0  0.00 ARTU        1.570796326794897    0.174532925199433 none        NaN     NaN    NaN    2.3377    2.2411    0.0966   12.9750   12.4343    0.5407    0.1763031    0.1745329    0.0296    5.55029    5.54819    5.59905  19.77  984.87  14.59

@@ -1,0 +1,11 @@
+.venv/
+.deps/
+__pycache__/
+*.pyc
+runtime/
+*.fig
+.env
+.env.*
+.vscode/
+.idea/
+learning/archive/
