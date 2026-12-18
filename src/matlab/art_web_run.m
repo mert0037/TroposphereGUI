@@ -44,6 +44,18 @@ for k = 1:numel(files)
     estimatedBytes = numel(s.longitude.val)*numel(s.latitude.val)* ...
         numel(calcinterpgridheights)*8*10*workers;
     [~,systemMemory] = memory;
+    if isfield(cfg,'batch') && cfg.batch
+        clear s
+        continue
+    end
+    if numel(s.longitude.val)*spacing<360 || (numel(s.latitude.val)-1)*spacing<180
+        points=load('INPUT/STAT/stations.mat');
+        for pt=points.stat
+            assert(pt.lat>min(s.latitude.val) && pt.lat<max(s.latitude.val) && ...
+                mod(pt.lon,360)>=min(s.longitude.val) && mod(pt.lon,360)<max(s.longitude.val), ...
+                'Station outside regional data. Load the global ART inputs.');
+        end
+    end
     assert(estimatedBytes < double(systemMemory.PhysicalMemory.Available)*0.8, ...
         ['Insufficient free RAM for this global grid and worker count. ', ...
         'Use a suitable regional dataset or a higher-memory computer.']);
@@ -51,6 +63,8 @@ for k = 1:numel(files)
 end
 if strcmp(cfg.mode,'parallel')
     run_parallel('*.mat','stations.mat',cfg.azimuths(:)',cfg.elevations(:)',cfg.workers);
+elseif isfield(cfg,'batch') && cfg.batch
+    station_batches(files,cfg);
 else
     run('*.mat','stations.mat',cfg.azimuths(:)',cfg.elevations(:)');
 end

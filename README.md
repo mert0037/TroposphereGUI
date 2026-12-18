@@ -44,7 +44,7 @@ Load the verified regional case, select **Serial**, set elevations to `3,10` and
 
 Browser (HTML/CSS/JavaScript) -> local Python HTTP server -> isolated job directory and JSON settings -> `matlab -batch art_web_run` -> original ART solver -> `.art` files -> Python parsing -> browser plots.
 
-`src/matlab/art_web_run.m` is our adapter. The upstream ray-tracing equations are not reimplemented or edited. Each job gets its own inputs, solver copies, settings, log and outputs under `runtime/jobs/`. Uploaded station files remain unchanged; edited stations are saved as a managed working copy that can be downloaded.
+`src/matlab/art_web_run.m` is our adapter. The adapter applies the working-copy adjustments described below. Each job gets its own inputs, solver copies, settings, log and outputs under `runtime/jobs/`. Uploaded station files remain unchanged; edited stations are saved as a managed working copy that can be downloaded.
 
 ## Source layout
 
@@ -61,10 +61,20 @@ Browser (HTML/CSS/JavaScript) -> local Python HTTP server -> isolated job direct
 
 Verified: real serial calculation for ARTU, two elevations (3/10 degrees), two azimuths (0/90 degrees), four epochs, totaling 16 records. The six delay components at 3 degrees/0 degrees agree with the upstream sample at its printed precision for all four epochs. HTTP-to-MATLAB workflow, result parsing, SWD/ZWD plots and CSV export were exercised.
 
-Pending: full five-station x eight-azimuth x six-elevation x four-epoch calculation (960 records); four-worker parallel validation; end-to-end NetCDF conversion validation. The regional crop is a bounded validation dataset, not a general solution for arbitrary station/ray coverage. NetCDF support expects the legacy ART variable schema; arbitrary modern ECMWF files are not silently converted.
+Completed on 18 December 2026: select **Open 960 saved records** to view 5 stations x 8 azimuths x 6 elevations x 4 epochs. All six delay components match the 20 upstream and 16 regional reference rows at printed precision. This checks reproducibility, not independent accuracy.
+
+For a new calculation select **Load ART inputs & 20 sample records**, optionally enter coordinates and choose **Use only this station**, set angles and run in serial mode. The bundled global 1-degree MAT is processed station by station with a shared global upper-atmosphere join height. Working copies enforce ray coverage and start above exact station grid heights. The original ART directory is preserved. This mode rejects regions crossing 0/360 degrees and latitudes at or beyond 75 degrees. Direct ECMWF download is not included.
+
+Pending: four-worker parallel validation; broader NetCDF schema coverage. The regional crop is a bounded validation dataset, not a general solution for arbitrary station/ray coverage. NetCDF support expects the legacy ART variable schema; arbitrary modern ECMWF files are not silently converted.
 
 Station uploads use classic MAT format (save with MATLAB `-v7`). Local state/uploads/logs and Python environments are excluded from Git. No user accounts, internet deployment or remote access are provided. Stop the server before updating its code.
 
 ## Attribution
 
 ART solver and sample-derived verification data: ART-Ankara-Ray-tracing-Tools/Software, MIT license. See `THIRD_PARTY_NOTICES.txt`. The ART solver itself is downloaded separately. Natural Earth land boundaries are public domain. This interface is a student prototype, not an official ART release.
+
+## NetCDF regression check (18 December 2026)
+
+Select Load ART inputs & 20 sample records, clear the atmosphere, upload ART/INPUT/NETCDF/AN20250801UT00STP006GRD1000RNG024.nc and run in serial mode with the default five stations, eight azimuths and six elevations. Run the project Python interpreter with tests/verify_netcdf_job.py JOB_ID to create comparison.csv and validation.json in the job directory.
+
+All 960 direction/time keys and all six printed delays plus three model parameters matched the MAT run. The ARTU 3-degree SWD export matched 32 records. This checks conversion and reproducibility for this single legacy global 1-degree file.

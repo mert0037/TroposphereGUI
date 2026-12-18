@@ -1,0 +1,1 @@
+{"mode": "serial", "workers": 1, "azimuths": [0, 45, 90, 135, 180, 225, 270, 315], "elevations": [3, 3.3, 4, 5, 7, 10], "batch": true}

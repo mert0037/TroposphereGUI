@@ -73,6 +73,8 @@ def snapshot():
     with LOCK:
         job=dict(STATE['job']) if STATE['job'] else None
         if job:
+            config_path=RUNTIME/'jobs'/job['id']/'config.json'
+            if config_path.exists(): job['settings']=json.loads(config_path.read_text('utf8'))
             log=RUNTIME/'jobs'/job['id']/'matlab.log'
             job['log']=log.read_text(encoding='utf-8',errors='replace')[-12000:] if log.exists() else ''
         inspection=RUNTIME/'inspection.json'
@@ -84,7 +86,32 @@ def angles(values,lo,hi):
     if not isinstance(values,list) or not 1<=len(values)<=360: raise ValueError('Enter a nonempty angle list (maximum 360).')
     vals=sorted(set(float(v) for v in values))
     if any(not math.isfinite(v) or not lo<=v<=hi for v in vals): raise ValueError(f'Angles must be between {lo} and {hi} degrees.')
-    return vals
+    return sorted(set(round(v,6) for v in vals))
+
+def global_nc_hours(path):
+    """Recognize the legacy ECMWF classic NetCDF grid independently of its filename."""
+    from scipy.io import netcdf_file
+    with open(path,'rb') as stream:
+        if stream.read(3)!=b'CDF': return None
+    with netcdf_file(path,'r',mmap=False) as nc:
+        v=nc.variables
+        if not {'longitude','latitude','level','time','q','z','t'}.issubset(v):
+            raise ValueError('Expected ART pressure levels: longitude, latitude, level, time, q, z, t.')
+        if not (np.array_equal(v['longitude'][:],np.arange(360)) and np.array_equal(v['latitude'][:],np.arange(90,-91,-1))):
+            return None
+        if list(nc.dimensions)!=['longitude','latitude','level','time']:
+            raise ValueError('Unexpected ART NetCDF dimension order.')
+        if not v['time'].units.startswith(b'hours since 1900-01-01 00:00:00'):
+            raise ValueError('Expected hours since 1900-01-01 00:00:00.')
+        if v['level'].units not in (b'millibars',b'hPa',b'mbar'):
+            raise ValueError('Expected pressure levels in hPa.')
+        for key,unit in [('q',b'kg kg**-1'),('t',b'K'),('z',b'm**2 s**-2')]:
+            field=v[key]
+            if field.dimensions!=('time','level','latitude','longitude') or field.units!=unit:
+                raise ValueError('Unexpected dimensions or units for '+key)
+            if hasattr(field,'_FillValue') and np.any(field[:]==field._FillValue):
+                raise ValueError('Missing grid values in '+key)
+        return v['time'][:].tolist()
 
 def run_job(config, stations, inputs, job):
     folder=RUNTIME/'jobs'/job['id']
@@ -101,11 +128,37 @@ def run_job(config, stations, inputs, job):
             shutil.copy2(src,folder/'INPUT'/sub/src.name)
         (folder/'config.json').write_text(json.dumps(config),encoding='utf-8')
         shutil.copy2(ROOT/'src/matlab/art_web_run.m',folder/'art_web_run.m')
+        # Avoid a zero-length first ray segment at an exact grid height.
+        ray=folder/'CODE/raytracer.m'
+        body=ray.read_bytes().replace(b'find(geomhst>=h)',b'find(geomhst>h)')
+        ray.write_bytes(body)
+        if config.get('batch'):
+            marker=b'geomh_max = max(max(geomh(:,:,1)));'
+            if marker not in body: raise ValueError('Unsupported ART top-height calculation.')
+            ray.write_bytes(body.replace(marker,b'geomh_max = global_top(iep);'))
+            shutil.copy2(ROOT/'src/matlab/station_batches.m',folder/'station_batches.m')
+            guard=folder/'CODE/horizontal_interp.m'
+            code=guard.read_bytes()
+            marker=b'% determines the four surrounding grid points'
+            if marker not in code: raise ValueError('Unsupported ART interpolation routine for station batches.')
+            guard.write_bytes(code.replace(marker,b"assert(lati>min(geodlat) && lati<max(geodlat) && loni>=min(geodlon) && loni<max(geodlon),'Ray outside station grid');"+bytes([10])+marker))
         with LOCK: job['status']='running'
         with open(folder/'matlab.log','w',encoding='utf-8') as log:
             proc=subprocess.run([str(MATLAB),'-batch','art_web_run'],cwd=folder,stdout=log,stderr=subprocess.STDOUT,creationflags=subprocess.CREATE_NO_WINDOW)
         if proc.returncode: raise ValueError('MATLAB failed. See the calculation log below.')
         records=parse_results(sorted((folder/'OUTPUT').glob('*.art')))
+        from itertools import product
+        expected_times={r['time'] for r in records}
+        if config.get('batch'):
+            import h5py
+            mat_path=folder/'INPUT/MAT'/Path(inputs[0]['path']).with_suffix('.mat').name
+            with h5py.File(mat_path) as source:
+                if 'nc_hours' in config and source['time/val'][()].flatten().tolist()!=config['nc_hours']:
+                    raise ValueError('NetCDF timestamps changed during conversion.')
+                expected_times={(datetime(1900,1,1,tzinfo=timezone.utc)+timedelta(hours=float(h))).isoformat() for h in source['time/val'][()].flatten()}
+        required=set(product((s['id'] for s in stations),expected_times,config['azimuths'],config['elevations']))
+        actual={(r['station'],r['time'],r['az'],r['el']) for r in records}
+        if actual!=required: raise ValueError('Missing or unexpected station, epoch or direction in ART output.')
         expected=len(stations)*len(config['azimuths'])*len(config['elevations'])
         epochs={r['time'] for r in records}
         if len(records)!=expected*len(epochs): raise ValueError('Output row count does not match the requested station/angle combinations.')
@@ -140,12 +193,35 @@ class Handler(BaseHTTPRequestHandler):
             data=json.loads(self.rfile.read(length))
             route=urlsplit(self.path).path
             with LOCK:
-                if route=='/api/sample':
+                if STATE['job'] and STATE['job']['status'] in ('queued','running'):
+                    raise ValueError('Wait for the current calculation before changing inputs or results.')
+                if route=='/api/reset':
+                    STATE.update(stations=[], atmosphere=[], results=[], job=None, source='No results loaded')
+                elif route=='/api/clear-results':
+                    STATE.update(results=[], job=None, source='No results loaded')
+                elif route=='/api/manual':
+                    inputs=[{'name':p.name,'path':str(p)} for p in (ART/'INPUT/MAT').glob('AN20250801UT00STP006GRD1000RNG024.mat')]
+                    if not inputs: raise ValueError('ART sample atmosphere not found. Load an atmospheric file.')
+                    STATE.update(stations=[], atmosphere=inputs, results=[], job=None, source='No results loaded')
+                elif route=='/api/sample':
                     STATE['stations']=read_stations(ART/'INPUT/STAT/stat.mat')
                     save_stations(STATE['stations'],RUNTIME/'stations.mat')
                     STATE['results']=parse_results(sorted((ART/'OUTPUT/sample').glob('*.art')))
                     STATE['source']='Bundled ART samples · not a new calculation'
                     STATE['atmosphere']=[{'name':p.name,'path':str(p)} for p in (ART/'INPUT/MAT').glob('*.mat')]
+                elif route=='/api/full':
+                    rows=parse_results(sorted((ROOT/'results/full_verification').glob('*.art')))
+                    from itertools import product
+                    ids=['ARTU','BADG','BAKO','BHR4','BOGT']
+                    times=['2025-08-01T%02d:00:00+00:00'%hour for hour in (0,6,12,18)]
+                    keys=set(product(ids,times,range(0,360,45),[3,3.3,4,5,7,10]))
+                    if {(r['station'],r['time'],r['az'],r['el']) for r in rows} != keys:
+                        raise ValueError('The saved five-station dataset is incomplete.')
+                    STATE['stations']=read_stations(ROOT/'data/full_verification/stations.mat')
+                    save_stations(STATE['stations'],RUNTIME/'stations.mat')
+                    STATE['results']=rows
+                    STATE['source']='Saved five-station case · ART serial calculation · 1 Aug 2025'
+                    STATE['atmosphere']=[{'name':p.name,'path':str(p)} for p in (ART/'INPUT/MAT').glob('AN20250801UT00STP006GRD1000RNG024.mat')]
                 elif route=='/api/verification':
                     folder=ROOT/'data/verification'
                     STATE['stations']=read_stations(folder/'stations.mat')
@@ -154,7 +230,10 @@ class Handler(BaseHTTPRequestHandler):
                     STATE['source']='Verified regional calculation · ARTU only · original ART serial solver'
                     STATE['atmosphere']=[{'name':'verification_region.mat','path':str(folder/'verification_region.mat')}]
                 elif route=='/api/stations':
-                    stations=validate_stations(data['stations']);save_stations(stations,RUNTIME/'stations.mat');STATE['stations']=stations
+                    stations=validate_stations(data['stations'])
+                    if STATE['job'] and STATE['job']['status'] in ('queued','running'): raise ValueError('Wait for the current calculation.')
+                    STATE['results']=[]; STATE['source']='Station list changed. Run a new calculation.'
+                    save_stations(stations,RUNTIME/'stations.mat');STATE['stations']=stations
                 elif route=='/api/upload':
                     import base64
                     name=data['name'];kind=data['kind']
@@ -169,6 +248,7 @@ class Handler(BaseHTTPRequestHandler):
                         stations=read_stations(file);save_stations(stations,RUNTIME/'stations.mat');STATE['stations']=stations
                     elif kind=='atmosphere':
                         if any(Path(x['name']).stem==Path(name).stem for x in STATE['atmosphere']): raise ValueError('Duplicate atmospheric basename. Load either its MAT or NetCDF version, not both.')
+                        STATE.update(results=[],source='Atmosphere changed. Run MATLAB to calculate new results.')
                         STATE['atmosphere'].append({'name':name,'path':str(file)})
                     else:
                         rows=parse_results([file]);existing=[] if data.get('replace') else STATE['results']
@@ -178,26 +258,36 @@ class Handler(BaseHTTPRequestHandler):
                             if key in combined and r!=combined[key]: raise ValueError('Conflicting duplicate epoch. Start a fresh result selection.')
                             combined[key]=r
                         STATE['results']=list(combined.values());STATE['source']='Imported ART results'
-                elif route=='/api/clear-atmosphere': STATE['atmosphere']=[]
+                elif route=='/api/clear-atmosphere':
+                    STATE.update(atmosphere=[],results=[],source='Atmosphere cleared. Load new input and run MATLAB.')
                 elif route=='/api/run':
                     if STATE['job'] and STATE['job']['status'] in ('queued','running'): raise ValueError('A calculation is already running.')
                     if not MATLAB.exists(): raise ValueError('MATLAB executable not found.')
                     stations=validate_stations(STATE['stations']);inputs=list(STATE['atmosphere'])
                     if not inputs: raise ValueError('Load atmospheric files first.')
                     config={'azimuths':angles(data['azimuths'],0,359.999999),'elevations':angles(data['elevations'],3,89.999999),'workers':int(data['workers']), 'mode':data.get('mode','serial')}
+                    config['batch']=config['mode']=='serial' and len(inputs)==1 and Path(inputs[0]['path']).parent==ART/'INPUT/MAT' and Path(inputs[0]['path']).name=='AN20250801UT00STP006GRD1000RNG024.mat'
+                    if len(inputs)==1 and inputs[0]['name'].lower().endswith('.nc') and config['mode']=='serial':
+                        hours=global_nc_hours(inputs[0]['path'])
+                        if hours is not None:
+                            config.update(batch=True,nc_hours=hours)
                     if config['mode'] not in ('serial','parallel'): raise ValueError('Invalid calculation mode.')
                     if not 1<=config['workers']<=os.cpu_count(): raise ValueError('Invalid worker count.')
                     job={'id':datetime.now().strftime('%Y%m%d_%H%M%S')+'_'+uuid.uuid4().hex[:6],'status':'queued','started':datetime.now(timezone.utc).isoformat()}
-                    STATE['job']=job
+                    STATE.update(job=job,results=[],source='Awaiting new calculation results')
                     threading.Thread(target=run_job,args=(config,stations,inputs,job),daemon=True).start()
                 elif route=='/api/shutdown':
                     if STATE['job'] and STATE['job']['status'] in ('queued','running'): raise ValueError('Wait for the active calculation before closing the server.')
                     threading.Thread(target=self.server.shutdown,daemon=True).start()
                 else: raise ValueError('Unknown request.')
+                if route in ('/api/sample','/api/full','/api/verification','/api/stations','/api/upload','/api/clear-atmosphere'):
+                    STATE['job']=None
+                if route=='/api/upload' and kind=='station':
+                    STATE.update(results=[],source='Station file changed. Run MATLAB for new results.')
             self.reply(snapshot())
         except Exception as e: self.reply({'error':str(e)},400)
 
 if __name__=='__main__':
-    if (RUNTIME/'stations.mat').exists(): STATE['stations']=read_stations(RUNTIME/'stations.mat')
+    # Working copies stay on disk. A new server starts with empty selections.
     print('ART local interface: http://127.0.0.1:8765',flush=True)
     ThreadingHTTPServer(('127.0.0.1',8765),Handler).serve_forever()
